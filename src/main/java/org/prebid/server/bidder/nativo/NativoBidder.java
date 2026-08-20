@@ -22,6 +22,7 @@ import org.prebid.server.proto.openrtb.ext.request.ExtRequest;
 import org.prebid.server.proto.openrtb.ext.request.ExtRequestPrebid;
 import org.prebid.server.proto.openrtb.ext.request.ExtRequestPrebidSdk;
 import org.prebid.server.proto.openrtb.ext.request.ExtRequestPrebidSdkRenderer;
+import org.prebid.server.proto.openrtb.ext.response.BidType;
 import org.prebid.server.proto.openrtb.ext.response.ExtBidPrebid;
 import org.prebid.server.proto.openrtb.ext.response.ExtBidPrebidMeta;
 import org.prebid.server.util.BidderUtil;
@@ -88,8 +89,44 @@ public class NativoBidder implements Bidder<BidRequest> {
                 .flatMap(Collection::stream)
                 .filter(Objects::nonNull)
                 .map(bid -> updateBid(bid, rendererVersion, errors))
-                .map(bid -> BidderBid.of(bid, BidderUtil.getBidType(bid, impMap), bidResponse.getCur()))
+                .map(bid -> BidderBid.of(bid, resolveBidType(bid, impMap), bidResponse.getCur()))
                 .toList();
+    }
+
+    private BidType resolveBidType(Bid bid, Map<String, Imp> impIdToImpMap) {
+        final Imp imp = impIdToImpMap.get(bid.getImpid());
+        // Stored bid responses reach here before ##PBSIMPID## is resolved to the real imp id, so a miss
+        // here doesn't mean the bid isn't native - fall back to the type the response itself declared.
+        return imp != null ? bidTypeFromImp(imp) : bidTypeFromExt(bid);
+    }
+
+    private static BidType bidTypeFromImp(Imp imp) {
+        if (imp.getBanner() != null) {
+            return BidType.banner;
+        } else if (imp.getVideo() != null) {
+            return BidType.video;
+        } else if (imp.getXNative() != null) {
+            return BidType.xNative;
+        } else if (imp.getAudio() != null) {
+            return BidType.audio;
+        } else {
+            return BidType.banner;
+        }
+    }
+
+    private BidType bidTypeFromExt(Bid bid) {
+        final ObjectNode bidExt = bid.getExt();
+        if (bidExt == null) {
+            return BidType.banner;
+        }
+
+        try {
+            final ExtBidPrebid extBidPrebid = parseExtBidPrebid(bidExt, bid.getId());
+            final BidType type = extBidPrebid != null ? extBidPrebid.getType() : null;
+            return type != null ? type : BidType.banner;
+        } catch (PreBidException e) {
+            return BidType.banner;
+        }
     }
 
     private String getNativoRendererVersion(BidRequest bidRequest) {

@@ -264,6 +264,25 @@ public class NativoBidderTest extends VertxTest {
         assertThat(result.getValue().get(0).getBid().getExt()).isEqualTo(invalidExt);
     }
 
+    @Test
+    public void makeBidsShouldFallBackToExtPrebidTypeWhenBidImpIdDoesNotMatchAnyRequestImp()
+            throws JsonProcessingException {
+        // given
+        final BidRequest bidRequest = givenBidRequest(imp -> imp.id("imp1").banner(Banner.builder().build()));
+
+        final ObjectNode bidExt = mapper.createObjectNode();
+        bidExt.putObject("prebid").put("type", "native");
+        final Bid bid = givenBid("bid1", "##PBSIMPID##").toBuilder().ext(bidExt).build();
+        final BidderCall<BidRequest> httpCall = givenHttpCall(bidRequest, givenBidResponse(singletonList(bid)));
+
+        // when
+        final Result<List<BidderBid>> result = target.makeBids(httpCall, bidRequest);
+
+        // then
+        assertThat(result.getErrors()).isEmpty();
+        assertThat(result.getValue()).extracting(BidderBid::getType).containsExactly(BidType.xNative);
+    }
+
     private static BidRequest givenBidRequest(UnaryOperator<Imp.ImpBuilder> impCustomizer) {
         return BidRequest.builder()
                 .imp(singletonList(impCustomizer.apply(Imp.builder().id("imp1")).build()))
